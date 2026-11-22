@@ -28,6 +28,11 @@ public class ApplicationSecurityConfiguration {
                 .authorizeHttpRequests(authorizeRequests ->
                         authorizeRequests
                                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                                // No end-user JWT for this one - called by other backend
+                                // services (archival-service, tracking-service), not the
+                                // gateway. Same no-auth convention as user-service's
+                                // UserPreferencesControllerInternal; see TaxControllerInternal.
+                                .requestMatchers(HttpMethod.POST, "/v1/tax/internal/**").permitAll()
                                 .anyRequest().authenticated())
                 .addFilterBefore(authorizationRolesSetupFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();

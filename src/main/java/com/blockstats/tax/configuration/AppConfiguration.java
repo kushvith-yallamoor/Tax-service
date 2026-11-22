@@ -2,7 +2,9 @@ package com.blockstats.tax.configuration;
 
 import com.blockstats.commons.api.authorization.UserAuthorizationInterceptor;
 import com.blockstats.tax.api.authorization.AccountantActingAsInterceptor;
+import com.blockstats.tax.api.authorization.CanonicalIdentityInterceptor;
 import com.blockstats.tax.delegate.AccountantAccessCheckDelegate;
+import com.blockstats.tax.delegate.CanonicalIdentityCheckDelegate;
 import com.blockstats.tax.properties.AppProperties;
 import lombok.AllArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +21,7 @@ public class AppConfiguration {
 
     private final AppProperties appProperties;
     private final AccountantAccessCheckDelegate accountantAccessCheckDelegate;
+    private final CanonicalIdentityCheckDelegate canonicalIdentityCheckDelegate;
 
     @Bean
     public WebMvcConfigurer buildWebMvcConfigurer() {
@@ -35,6 +38,7 @@ public class AppConfiguration {
             @Override
             public void addInterceptors(final InterceptorRegistry interceptorRegistry) {
                 interceptorRegistry.addInterceptor(new UserAuthorizationInterceptor());
+                interceptorRegistry.addInterceptor(new CanonicalIdentityInterceptor(canonicalIdentityCheckDelegate));
                 interceptorRegistry.addInterceptor(new AccountantActingAsInterceptor(accountantAccessCheckDelegate));
             }
         };

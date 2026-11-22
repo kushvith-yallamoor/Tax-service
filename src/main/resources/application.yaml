@@ -33,7 +33,7 @@ blockstats:
   userdata:
     mongodb:
       prefix: 'mongodb+srv://'
-      key: ${sm://userdata-db-key}
+      key: "Awdrgy45$$45qazwsxpoi"
       connectionPoolMaxSize: 10
       connectionPoolMinSize: 1
       minHeartBeatFrequency: 100000
@@ -45,7 +45,7 @@ blockstats:
   coinprices:
     mongodb:
       prefix: 'mongodb+srv://'
-      key: ${sm://coinprices-db-key}
+      key: "Awdrgy45$$45qazwsxpoi"
       connectionPoolMaxSize: 10
       connectionPoolMinSize: 5
       minHeartBeatFrequency: 100000
@@ -142,6 +142,7 @@ user:
     client-app-id: Tax_Service
     user-service-resource: /blockstats/userservice/v1/user/preferences
     accountant-access-check-resource: /blockstats/userservice/v1/accountant/access-check
+    canonical-id-resource: /blockstats/userservice/v1/user/canonical-id
 
 # Payment Service HTTP Configurations
 payment:

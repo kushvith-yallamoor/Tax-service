@@ -1,0 +1,27 @@
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-t', 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121', '.']
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121']
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - tax-service
+      - '--image'
+      - 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121'
+      - '--region'
+      - us-central1
+      - '--project'
+      - frontend-new-dev
+      - '--max-instances'
+      - '1'
+      - '--min-instances'
+      - '1'
+      - '--no-cpu-throttling'
+      - '--service-account'
+      - 'blockstats-deploy-sa@frontend-new-dev.iam.gserviceaccount.com'
+images:
+  - 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121'
+timeout: 1200s

@@ -29,6 +29,17 @@ import static org.springframework.http.HttpMethod.OPTIONS;
 public class AuthorizationRolesSetupFilter extends OncePerRequestFilter {
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        // This runs ahead of the SecurityFilterChain's own authorizeHttpRequests rules and would
+        // otherwise 401 every request regardless of them - internal, service-to-service calls
+        // (e.g. TaxControllerInternal, reached directly by archival-service/tracking-service, not
+        // through the gateway) never carry the gateway-injected X_APIGATEWAY_API_USERINFO header
+        // this filter requires, so they need their own exemption here too, matching the
+        // permitAll() already granted to this same path in ApplicationSecurityConfiguration.
+        return request.getServletPath().startsWith("/v1/tax/internal/");
+    }
+
+    @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         if (OPTIONS.matches(request.getMethod())) {
             filterChain.doFilter(request, response);

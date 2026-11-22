@@ -11,4 +11,5 @@ public class UserServiceApiProperties {
     private String userServiceResource;
     private String clientAppId;
     private String accountantAccessCheckResource;
+    private String canonicalIdResource;
 }
