@@ -27,6 +27,16 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 public class HeaderValidationFilter extends OncePerRequestFilter {
 
+    // Cloud Run's liveness probe (DatabaseHealthController) cannot send the gateway's
+    // X-REQUEST-ID / X-CORRELATION-ID / ... headers, so it would be rejected with a 400 here and
+    // Cloud Run would restart a perfectly healthy instance over and over.
+    private static final String HEALTH_CHECK_PATH = "/v1/tax/internal/health";
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return HEALTH_CHECK_PATH.equals(request.getServletPath());
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         try {

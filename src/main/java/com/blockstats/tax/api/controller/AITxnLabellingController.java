@@ -56,50 +56,78 @@ public class AITxnLabellingController {
     }
 
     /**
-     * Opts this user out of the background scheduler (AITxnLabellingScheduler) - "I don't want
-     * this running until I come back and ask for it again." Triggering this endpoint from the
-     * Transactions page is still allowed and unaffected; this only gates the no-tab-open path.
+     * Stops this user's background labelling job (AITxnLabellingScheduler). Labels already written
+     * stay; nothing more is sent to the AI until /resume is called again.
      */
     @PostMapping("/pause")
     public ResponseEntity<Void> pause(@AuthenticationPrincipal UserContext userContext) {
-        this.setPreference(userContext.getUserId(), false);
+        AiLabelingPreferenceEntity entity = this.loadOrCreate(userContext.getUserId());
+        if (entity.isEnabled()) {
+            entity.setFinishedReason("CANCELLED");
+            entity.setFinishedAt(new Date());
+        }
+        entity.setEnabled(false);
+        entity.setUpdatedAt(new Date());
+        this.aiLabelingPreferenceRepository.save(entity).block();
         return ResponseEntity.ok().build();
     }
 
+    /**
+     * Starts (or restarts) a background labelling job for this user. The work is done by
+     * AITxnLabellingScheduler on the server, so it carries on after the user leaves the
+     * Transactions page or closes the browser, until the backlog is empty, the plan allowance is
+     * used up, or /pause is called.
+     */
     @PostMapping("/resume")
-    public ResponseEntity<Void> resume(@AuthenticationPrincipal UserContext userContext) {
-        this.setPreference(userContext.getUserId(), true);
+    public ResponseEntity<Void> resume(@RequestHeader HttpHeaders httpHeaders,
+                                       @AuthenticationPrincipal UserContext userContext) {
+        // The scheduler has no JWT to resolve the plan with, so the allowance is recorded now.
+        AiLabelQuotaResponse quota = this.aiTxnLabellingService.aiLabelQuota(this.buildAITxnLabellingBO(httpHeaders, userContext));
+        AiLabelingPreferenceEntity entity = this.loadOrCreate(userContext.getUserId());
+        Date now = new Date();
+        entity.setEnabled(true);
+        entity.setStartedAt(now);
+        entity.setUpdatedAt(now);
+        entity.setQuotaTotal((long) quota.getTotal());
+        entity.setFinishedReason(null);
+        entity.setFinishedAt(null);
+        this.aiLabelingPreferenceRepository.save(entity).block();
         return ResponseEntity.ok().build();
     }
 
+    /**
+     * Whether a background labelling job is running for this user, how many never-attempted
+     * transactions it still has to go through, and why the last job stopped. A user who never
+     * started a job reports enabled=false (this used to default to true, back when nothing read it).
+     */
     @GetMapping("/preference")
     public ResponseEntity<AiLabellingPreferenceResponse> getPreference(@AuthenticationPrincipal UserContext userContext) {
-        boolean enabled = this.aiLabelingPreferenceRepository.findByUserId(userContext.getUserId())
-                .map(AiLabelingPreferenceEntity::isEnabled)
+        AiLabelingPreferenceEntity entity = this.aiLabelingPreferenceRepository.findByUserId(userContext.getUserId())
                 .blockOptional()
-                .orElse(true);
+                .orElse(null);
         AiLabellingPreferenceResponse response = new AiLabellingPreferenceResponse();
-        response.setEnabled(enabled);
+        response.setEnabled(entity != null && entity.isEnabled());
+        response.setFinishedReason(entity != null ? entity.getFinishedReason() : null);
+        response.setPendingCount(this.aiTxnLabellingService.countFreshBacklog(userContext.getUserId()));
         return ResponseEntity.ok(response);
     }
 
-    private void setPreference(String userId, boolean enabled) {
-        AiLabelingPreferenceEntity entity = this.aiLabelingPreferenceRepository.findByUserId(userId)
+    private AiLabelingPreferenceEntity loadOrCreate(String userId) {
+        return this.aiLabelingPreferenceRepository.findByUserId(userId)
                 .blockOptional()
                 .orElseGet(() -> {
                     AiLabelingPreferenceEntity newEntity = new AiLabelingPreferenceEntity();
                     newEntity.setUserId(userId);
                     return newEntity;
                 });
-        entity.setEnabled(enabled);
-        entity.setUpdatedAt(new Date());
-        this.aiLabelingPreferenceRepository.save(entity).block();
     }
 
     @Getter
     @Setter
     public static class AiLabellingPreferenceResponse {
         private boolean enabled;
+        private long pendingCount;
+        private String finishedReason;
     }
 
     private void setMDCInfo(HttpHeaders headers, String userId) {

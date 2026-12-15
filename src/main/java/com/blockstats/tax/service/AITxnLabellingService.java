@@ -347,6 +347,72 @@ public class AITxnLabellingService {
         }
     }
 
+    // Rows pulled per source per background batch (see processFreshBatchBlocking).
+    private static final int BACKGROUND_ROWS_PER_SOURCE = 3;
+
+    /**
+     * One batch of the background job (AITxnLabellingScheduler): labels up to
+     * BACKGROUND_ROWS_PER_SOURCE never-attempted transactions per supported chain and returns only
+     * when all of them have been written, so the caller can run batches back to back without two
+     * batches ever picking the same rows.
+     * <p>
+     * Unlike processBacklog() this takes never-attempted rows only (aiTxnType null) and never
+     * retries UNRESOLVED ones. Every row it touches ends up either labelled or UNRESOLVED, so the
+     * never-attempted backlog shrinks on every batch and the job is guaranteed to finish - a job
+     * that also retried UNRESOLVED rows would call the AI on the same failing transactions for as
+     * long as it ran, with nobody watching.
+     *
+     * @return how many transactions were attempted (0 = nothing left to do)
+     */
+    public int processFreshBatchBlocking(String userId, long remainingQuota) {
+        if (remainingQuota <= 0) {
+            return 0;
+        }
+        List<com.blockstats.common.mongo.userdata.delegate.entity.TransactionEntity> rows = Flux.fromIterable(AI_SUPPORTED_SOURCES)
+                .concatMap(source -> this.transactionsRepository
+                        .findAllByUserIdAndSourceAndSourceTypeInAndAiTxnTypeIsNullAndLocalTxnTypeNotInOrderByTxnDateDesc(
+                                userId,
+                                source,
+                                List.of(DEX.value(), DEXEVM.value()),
+                                List.copyOf(SELF_TRANSFER_TYPES),
+                                PageRequest.of(0, BACKGROUND_ROWS_PER_SOURCE)))
+                .take(remainingQuota)
+                .collectList()
+                .block(java.time.Duration.ofSeconds(30));
+        if (CollectionUtils.isEmpty(rows)) {
+            return 0;
+        }
+        Flux.fromIterable(rows)
+                .flatMap(transactionEntity -> Mono.fromRunnable(() -> this.processOneTransactionSafely(transactionEntity))
+                        .subscribeOn(Schedulers.boundedElastic()), PARALLEL_LABELING_CONCURRENCY)
+                .blockLast(java.time.Duration.ofMinutes(4));
+        return rows.size();
+    }
+
+    // A row that throws while being labelled or written must still leave the never-attempted
+    // backlog, otherwise the background job would pick it again on every batch.
+    private void processOneTransactionSafely(com.blockstats.common.mongo.userdata.delegate.entity.TransactionEntity transactionEntity) {
+        try {
+            this.processOneTransaction(transactionEntity);
+        } catch (Exception e) {
+            log.error("AI labelling failed for txnId:{}, marking UNRESOLVED", transactionEntity.getTxnId(), e);
+            try {
+                this.markUnresolved(transactionEntity);
+            } catch (Exception markError) {
+                log.error("Could not mark txnId:{} UNRESOLVED", transactionEntity.getTxnId(), markError);
+            }
+        }
+    }
+
+    /** Never-attempted labelable transactions left for this user - the background job's remaining work. */
+    public long countFreshBacklog(String userId) {
+        return this.transactionsRepository
+                .countByUserIdAndSourceInAndSourceTypeInAndAiTxnTypeIsNullAndLocalTxnTypeNotIn(
+                        userId, AI_SUPPORTED_SOURCES, List.of(DEX.value(), DEXEVM.value()), List.copyOf(SELF_TRANSFER_TYPES))
+                .blockOptional()
+                .orElse(0L);
+    }
+
     /**
      * Same quota math as aiLabelQuota(), but keyed off an already-fetched aiTxnLabelCount (the
      * scheduler gets this from FetchUserSubscriptionDelegate, not a JWT) instead of resolving it

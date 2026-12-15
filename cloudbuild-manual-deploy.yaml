@@ -1,27 +1,43 @@
 steps:
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121', '.']
+    args: ['build', '-t', 'gcr.io/frontend-new-dev/tax-service:ai-labelling-background-20261214', '.']
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121']
+    args: ['push', 'gcr.io/frontend-new-dev/tax-service:ai-labelling-background-20261214']
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: gcloud
+    # --no-traffic + --tag: deploy as a reachable-but-not-live revision first so it can be
+    # smoke-tested at its own URL before being promoted to 100% traffic.
     args:
       - run
       - deploy
       - tax-service
       - '--image'
-      - 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121'
+      - 'gcr.io/frontend-new-dev/tax-service:ai-labelling-background-20261214'
       - '--region'
       - us-central1
       - '--project'
       - frontend-new-dev
+      # 6: raised from 3 (and not to 20-30) - every instance opens up to 50 Mongo connections
+      # (pools 30 + 20) that the other ~35 services' clusters also have to carry. Also keep in
+      # sync with the live service: this flag would otherwise reset it on the next deploy.
       - '--max-instances'
-      - '1'
+      - '6'
       - '--min-instances'
       - '1'
       - '--no-cpu-throttling'
+      # Self-healing: Cloud Run restarts an instance whose database connections are stuck.
+      # /v1/tax/internal/health (DatabaseHealthController) pings both Mongo pools through the same
+      # connections real requests use. 6 consecutive failures x 30s = 3 minutes of sustained
+      # failure before a restart, so a short burst of heavy refreshes does not trigger one.
+      # A new instance only takes traffic once it can reach its databases (same endpoint as the
+      # liveness probe), so a cold instance with no working connections is never sent requests.
+      - '--startup-probe=httpGet.path=/blockstats/taxservice/v1/tax/internal/health,httpGet.port=8080,initialDelaySeconds=0,periodSeconds=10,timeoutSeconds=8,failureThreshold=18'
+      - '--liveness-probe=httpGet.path=/blockstats/taxservice/v1/tax/internal/health,httpGet.port=8080,initialDelaySeconds=30,periodSeconds=30,timeoutSeconds=10,failureThreshold=6'
       - '--service-account'
       - 'blockstats-deploy-sa@frontend-new-dev.iam.gserviceaccount.com'
+      - '--no-traffic'
+      - '--tag'
+      - 'ailabelbg'
 images:
-  - 'gcr.io/frontend-new-dev/tax-service:document-generation-timeout-fix-20261121'
+  - 'gcr.io/frontend-new-dev/tax-service:ai-labelling-background-20261214'
 timeout: 1200s

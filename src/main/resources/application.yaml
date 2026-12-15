@@ -32,11 +32,14 @@ spring:
 blockstats:
   userdata:
     mongodb:
+      # Pool 30 (was 10): each background tax refresh recalculates six financial years in
+      # parallel on a 10-20 thread executor, so a pool of 10 could be fully taken by refreshes
+      # while user requests (financial years, /tax) waited for a connection and timed out.
       prefix: 'mongodb+srv://'
       key: "Awdrgy45$$45qazwsxpoi"
-      connectionPoolMaxSize: 10
+      connectionPoolMaxSize: 30
       connectionPoolMinSize: 1
-      minHeartBeatFrequency: 100000
+      minHeartBeatFrequency: 10000
       maxConnectionIdleTime: 100000
       socketTimeout: 100000
       assetHoldingsCollectionName: asset-holdings
@@ -46,9 +49,9 @@ blockstats:
     mongodb:
       prefix: 'mongodb+srv://'
       key: "Awdrgy45$$45qazwsxpoi"
-      connectionPoolMaxSize: 10
+      connectionPoolMaxSize: 20
       connectionPoolMinSize: 5
-      minHeartBeatFrequency: 100000
+      minHeartBeatFrequency: 10000
       maxConnectionIdleTime: 100000
       socketTimeout: 100000
       coinPricesCollectionName: coin-prices

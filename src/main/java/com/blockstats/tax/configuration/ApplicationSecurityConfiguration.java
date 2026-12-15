@@ -33,6 +33,8 @@ public class ApplicationSecurityConfiguration {
                                 // gateway. Same no-auth convention as user-service's
                                 // UserPreferencesControllerInternal; see TaxControllerInternal.
                                 .requestMatchers(HttpMethod.POST, "/v1/tax/internal/**").permitAll()
+                                // Cloud Run liveness probe (DatabaseHealthController): no JWT.
+                                .requestMatchers(HttpMethod.GET, "/v1/tax/internal/health").permitAll()
                                 .anyRequest().authenticated())
                 .addFilterBefore(authorizationRolesSetupFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
